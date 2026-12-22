@@ -1,0 +1,31 @@
+{
+  "manifest_version": 2,
+  "name": "Bali Browser Core",
+  "version": "1.0.0",
+  "description": "AdBlocker, Video Grabber, Pop-up Shield, Facebook Mobile UI, Smart Dark Mode, and Reader Mode bridge for Bali Browser.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "balibrowse@balibrowser.app"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "nativeMessagingFromContent",
+    "geckoViewAddons",
+    "webRequest",
+    "webRequestBlocking",
+    "tabs",
+    "<all_urls>"
+  ],
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ]
+}

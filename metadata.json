@@ -1,0 +1,6 @@
+{
+  "name": "Bali Browser",
+  "description": "Browser modern cepat dengan UI terpisah ponsel & tablet, ad blocker, mode malam otomatis, video grabber, download manager 16-thread, viewer PDF/Office & media kontekstual, serta 6 tema desktop. Made with Love, Virgabali.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
