@@ -335,11 +335,12 @@ fun PhoneBrowserShell(
                             cursorBrush = SolidColor(chrome.accent),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                             keyboardActions = KeyboardActions(onGo = {
+                                val typed = addressField.text
                                 focusManager.clearFocus()
                                 addressFocused = false
                                 editedSinceFocus = false
                                 omniboxSuggestions = emptyList()
-                                onNavigateUrl(addressField.text.ifBlank { "about:start" })
+                                onNavigateUrl(typed.ifBlank { "about:start" })
                             }),
                             decorationBox = { inner ->
                                 Box(contentAlignment = Alignment.CenterStart) {
