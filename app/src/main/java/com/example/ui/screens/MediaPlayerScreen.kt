@@ -111,6 +111,14 @@ fun MediaPlayerScreen(
     var showUrlDialog by remember { mutableStateOf(false) }
     var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
     var mediaPlayerRef by remember { mutableStateOf<MediaPlayer?>(null) }
+    var scrubMs by remember { mutableStateOf<Long?>(null) }
+    fun seek(ms: Long) {
+        val mp = mediaPlayerRef
+        // SEEK_CLOSEST: tidak melompat ke keyframe sebelumnya (bisa jadi awal video)
+        val done = Build.VERSION.SDK_INT >= 26 && mp != null &&
+            runCatching { mp.seekTo(ms, MediaPlayer.SEEK_CLOSEST) }.isSuccess
+        if (!done) videoViewRef?.seekTo(ms.toInt())
+    }
     var isPlaying by remember { mutableStateOf(false) }
     var isPreparing by remember(selectedMedia) { mutableStateOf(selectedMedia != null) }
     var isMuted by remember { mutableStateOf(false) }
@@ -627,11 +635,11 @@ fun MediaPlayerScreen(
                         // Scrub Slider + Time Labels
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Slider(
-                                value = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
-                                onValueChange = { frac ->
-                                    val target = (frac * durationMs).toLong()
-                                    positionMs = target
-                                    videoViewRef?.seekTo(target.toInt())
+                                value = if (durationMs > 0L) ((scrubMs ?: positionMs).toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
+                                onValueChange = { frac -> scrubMs = (frac * durationMs).toLong() },
+                                onValueChangeFinished = {
+                                    scrubMs?.let { positionMs = it; seek(it) }
+                                    scrubMs = null
                                 },
                                 colors = SliderDefaults.colors(
                                     thumbColor = chrome.accent,
@@ -644,7 +652,7 @@ fun MediaPlayerScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    formatDurationSeconds(positionMs / 1000L),
+                                    formatDurationSeconds((scrubMs ?: positionMs) / 1000L),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = chrome.accent,
                                     fontWeight = FontWeight.SemiBold
@@ -673,7 +681,7 @@ fun MediaPlayerScreen(
                             IconButton(onClick = {
                                 val target = (positionMs - 10_000L).coerceAtLeast(0L)
                                 positionMs = target
-                                videoViewRef?.seekTo(target.toInt())
+                                seek(target)
                             }) {
                                 Icon(Icons.Outlined.Replay10, "Mundur 10 detik", modifier = Modifier.size(30.dp))
                             }
@@ -707,7 +715,7 @@ fun MediaPlayerScreen(
                             IconButton(onClick = {
                                 val target = (positionMs + 10_000L).coerceAtMost(durationMs.coerceAtLeast(10_000L))
                                 positionMs = target
-                                videoViewRef?.seekTo(target.toInt())
+                                seek(target)
                             }) {
                                 Icon(Icons.Outlined.Forward10, "Maju 10 detik", modifier = Modifier.size(30.dp))
                             }

@@ -94,6 +94,9 @@ object GeckoEngineManager {
         }
     }
 
+    fun webExecutor(): org.mozilla.geckoview.GeckoWebExecutor? =
+        runtime?.let { org.mozilla.geckoview.GeckoWebExecutor(it) }
+
     @Volatile
     private var ublock: WebExtension? = null
 

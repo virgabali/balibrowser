@@ -76,6 +76,7 @@ class MultiThreadDownloadManager(
     }
 
     private val client = OkHttpClient.Builder()
+        .addInterceptor(GeckoFetchInterceptor)
         .dispatcher(dispatcher)
         .connectionPool(ConnectionPool(10, 2, TimeUnit.MINUTES))
         .connectTimeout(25, TimeUnit.SECONDS)
@@ -602,9 +603,11 @@ class MultiThreadDownloadManager(
                 refererCache.remove(downloadId)
                 _speedMap.value = _speedMap.value - downloadId
                 pumpQueue()
+                if (activeJobs.isEmpty()) DownloadService.update(appContext, false)
             }
         }
         activeJobs[downloadId] = job
+        DownloadService.update(appContext, true)
     }
 
     private suspend fun markPaused(downloadId: Long) {

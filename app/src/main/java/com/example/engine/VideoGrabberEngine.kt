@@ -68,6 +68,7 @@ object VideoGrabberEngine {
 
     private val probeClient by lazy {
         OkHttpClient.Builder()
+        .addInterceptor(GeckoFetchInterceptor)
             .connectionPool(okhttp3.ConnectionPool(4, 60, TimeUnit.SECONDS))
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(12, TimeUnit.SECONDS)

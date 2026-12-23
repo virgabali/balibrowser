@@ -315,15 +315,6 @@ fun VideoGrabberScreen(
                                         Spacer(Modifier.width(5.dp))
                                         Text("Unduh")
                                     }
-                                    OutlinedButton(
-                                        onClick = { onPlayMedia(Uri.parse(item.url), item.title) },
-                                        shape = RoundedCornerShape(chrome.cornerRadius),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.Outlined.PlayArrow, null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(5.dp))
-                                        Text("Putar")
-                                    }
                                     IconButton(
                                         onClick = {
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
