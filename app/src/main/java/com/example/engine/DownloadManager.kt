@@ -817,7 +817,7 @@ class MultiThreadDownloadManager(
                 mergeSequentialSegments(audioDir, audioCount, rawAudio)
                 muxVideoAndAudioToMp4(rawVideo, rawAudio, intended)
             } else {
-                rawVideo.copyTo(intended, overwrite = true)
+                remuxToMp4(rawVideo, intended)
             }
             scanMediaFile(intended, "video/mp4")
             intended
@@ -834,7 +834,7 @@ class MultiThreadDownloadManager(
                 }
                 muxVideoAndAudioToMp4(rawVideo, rawAudio, fallback)
             } else {
-                rawVideo.copyTo(fallback, overwrite = true)
+                remuxToMp4(rawVideo, fallback)
             }
             fallback
         }
@@ -1188,6 +1188,61 @@ class MultiThreadDownloadManager(
             }
             out.flush()
         }
+    }
+
+    /** Kemas ulang gabungan segmen (TS/fMP4) menjadi MP4 berindeks agar bisa digeser. */
+    private fun remuxToMp4(input: File, output: File) {
+        val ok = runCatching {
+            val extractor = MediaExtractor()
+            var muxer: MediaMuxer? = null
+            try {
+                extractor.setDataSource(input.absolutePath)
+                val out = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                muxer = out
+                val tracks = HashMap<Int, Int>()
+                for (i in 0 until extractor.trackCount) {
+                    val format = extractor.getTrackFormat(i)
+                    val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+                    if (mime.startsWith("video/") || mime.startsWith("audio/")) {
+                        tracks[i] = out.addTrack(format)
+                        extractor.selectTrack(i)
+                    }
+                }
+                if (tracks.isEmpty()) error("Tidak ada track")
+                out.start()
+                val buffer = ByteBuffer.allocate(4 * 1024 * 1024)
+                val info = MediaCodec.BufferInfo()
+                var offset = 0L
+                var first = true
+                val last = HashMap<Int, Long>()
+                var newest = 0L
+                while (true) {
+                    val size = extractor.readSampleData(buffer, 0)
+                    if (size < 0) break
+                    val track = extractor.sampleTrackIndex
+                    val raw = extractor.sampleTime
+                    if (first) { offset = -raw; first = false }
+                    // Lompatan waktu antar segmen (discontinuity) dirapatkan kembali
+                    val prev = last[track]
+                    if (prev != null && kotlin.math.abs(raw + offset - prev) > 10_000_000L) {
+                        offset = newest + 33_000L - raw
+                    }
+                    val time = (raw + offset).coerceAtLeast(0L)
+                    last[track] = time
+                    newest = maxOf(newest, time)
+                    val key = (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0
+                    info.set(0, size, time, if (key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+                    out.writeSampleData(tracks.getValue(track), buffer, info)
+                    extractor.advance()
+                }
+                out.stop()
+                true
+            } finally {
+                runCatching { muxer?.release() }
+                runCatching { extractor.release() }
+            }
+        }.getOrDefault(false)
+        if (!ok) input.copyTo(output, overwrite = true)
     }
 
     /**
