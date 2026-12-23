@@ -59,6 +59,8 @@ android {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
   }
+  // Bawaan Android membuang folder berawalan "_" (uBlock butuh _locales)
+  androidResources { ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~" }
   buildFeatures {
     compose = true
     buildConfig = true

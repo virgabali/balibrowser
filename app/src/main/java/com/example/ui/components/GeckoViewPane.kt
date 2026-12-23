@@ -309,6 +309,14 @@ fun GeckoViewPane(
                     }
                 }
 
+                // Blokir pengalihan otomatis ke domain iklan di tab yang sama
+                if (!isAuth && currentSettings.popupBlockerEnabled && !request.isDirectNavigation &&
+                    AdBlockerEngine.isAdOrPopupHost(destHost)
+                ) {
+                    onPopupBlocked(tab.id, reqUrl)
+                    return GeckoResult.deny()
+                }
+
                 // Keep User-Agent & viewport mode 100% consistent during Google/Meta OAuth redirects
                 if (isAuth) {
                     tracker.inAuthFlow = true

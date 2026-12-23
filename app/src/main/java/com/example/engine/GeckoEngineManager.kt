@@ -89,8 +89,34 @@ object GeckoEngineManager {
             lastSettings = settings
             lastIsDark = isDark
             installBuiltInExtension(created)
+            installUblock(created)
             return created
         }
+    }
+
+    @Volatile
+    private var ublock: WebExtension? = null
+
+    private fun installUblock(rt: GeckoRuntime) {
+        rt.webExtensionController
+            .ensureBuiltIn("resource://android/assets/extensions/ublock/", "uBlock0@raymondhill.net")
+            .accept(
+                { ext ->
+                    ublock = ext
+                    applyUblockState()
+                },
+                { err -> Log.e(TAG, "Failed to install uBlock Origin", err) }
+            )
+    }
+
+    // Saklar pemblokir iklan di pengaturan juga berlaku untuk uBlock Origin
+    private fun applyUblockState() {
+        val ext = ublock ?: return
+        val controller = runtime?.webExtensionController ?: return
+        val source = org.mozilla.geckoview.WebExtensionController.EnableSource.APP
+        val result = if (lastSettings?.adBlockerEnabled != false) controller.enable(ext, source)
+        else controller.disable(ext, source)
+        result.accept({ updated -> if (updated != null) ublock = updated }, { })
     }
 
     private fun installBuiltInExtension(geckoRuntime: GeckoRuntime) {
@@ -232,6 +258,7 @@ object GeckoEngineManager {
                 rt.settings.contentBlocking.setEnhancedTrackingProtectionLevel(etp)
             }
         }
+        applyUblockState()
         pushConfigToExtension()
     }
 

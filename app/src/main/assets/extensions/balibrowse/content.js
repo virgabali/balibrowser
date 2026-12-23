@@ -92,7 +92,8 @@
       return;
     }
     if (!cfg.cssSelectors || cfg.cssSelectors.length === 0) return;
-    const css = cfg.cssSelectors.join(",") + " { display:none!important; visibility:hidden!important; height:0!important; }";
+    // Satu aturan per selector: selector yang tidak valid tidak membatalkan yang lain
+    const css = cfg.cssSelectors.map((s) => s + " { display:none!important; }").join("\n");
     if (!existing) {
       const style = document.createElement("style");
       style.id = id;

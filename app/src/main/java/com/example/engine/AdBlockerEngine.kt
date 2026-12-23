@@ -589,7 +589,7 @@ object AdBlockerEngine {
                     file.bufferedReader(Charsets.UTF_8).useLines { lines ->
                         var count = 0
                         lines.forEach { line ->
-                            if (count < 40_000) {
+                            if (count < 100_000) {
                                 if (parseRuleLine(line, blocked, allowed, patterns, selectors)) {
                                     count++
                                 }
@@ -604,7 +604,7 @@ object AdBlockerEngine {
             blockedDomains = blocked,
             allowedDomains = allowed,
             urlPatterns = patterns.take(600),
-            cssSelectors = selectors.take(200)
+            cssSelectors = selectors.take(1000)
         )
     }
 
@@ -656,6 +656,10 @@ object AdBlockerEngine {
             (!line.contains(' ') && line.contains('.') && !line.contains('#'))
     }
 
+    private val domainRule = Regex(
+        "^(@@)?\\|\\|([A-Za-z0-9.-]+)\\^?(?:\\$(?:third-party|3p|popup|all|important)(?:,(?:third-party|3p|popup|all|important))*)?$"
+    )
+
     private fun parseRuleLine(
         raw: String,
         blocked: HashSet<String>,
@@ -667,7 +671,7 @@ object AdBlockerEngine {
         if (line.isEmpty() || line.startsWith("!") || line.startsWith("[") || line.startsWith("#")) {
             if (line.startsWith("##") && line.length > 3) {
                 val sel = line.substring(2).trim()
-                if (sel.isNotEmpty() && !sel.contains(":has(") && selectors.size < 200) {
+                if (sel.isNotEmpty() && !sel.contains(":has(") && selectors.size < 1000) {
                     selectors.add(sel)
                     return true
                 }
@@ -675,24 +679,12 @@ object AdBlockerEngine {
             return false
         }
 
-        // Exception rule: @@||domain.com^
-        if (line.startsWith("@@||")) {
-            val dom = extractRuleDomain(line.substring(4))
-            if (dom.isNotEmpty()) {
-                allowed.add(dom)
-                return true
-            }
-            return false
-        }
-
-        // ABP domain anchor: ||domain.com^
-        if (line.startsWith("||")) {
-            val dom = extractRuleDomain(line.substring(2))
-            if (dom.isNotEmpty()) {
-                blocked.add(dom)
-                return true
-            }
-            return false
+        // Hanya aturan domain utuh; aturan berbatas path/situs tidak boleh berlaku global
+        if (line.startsWith("||") || line.startsWith("@@||")) {
+            val match = domainRule.matchEntire(line) ?: return false
+            val dom = match.groupValues[2].lowercase(Locale.ROOT).removePrefix("www.")
+            if (match.groupValues[1].isEmpty()) blocked.add(dom) else allowed.add(dom)
+            return true
         }
 
         // Hosts format: 0.0.0.0 ads.example.com or 127.0.0.1 ads.example.com
@@ -705,19 +697,11 @@ object AdBlockerEngine {
             return false
         }
 
-        // Cosmetic rule containing ##
-        val hashIdx = line.indexOf("##")
-        if (hashIdx >= 0 && hashIdx + 2 < line.length) {
-            val sel = line.substring(hashIdx + 2).trim()
-            if (sel.isNotEmpty() && !sel.contains(":has(") && selectors.size < 200) {
-                selectors.add(sel)
-                return true
-            }
-            return false
-        }
+        // Aturan kosmetik khusus domain (situs.com##...) diabaikan agar tidak berlaku global
+        if (line.contains("#")) return false
 
         // URL substring pattern
-        if (line.startsWith("/") && line.length >= 4) {
+        if (line.startsWith("/") && line.length >= 4 && !line.contains('$') && !line.contains('*')) {
             val pat = line.substringBefore('$').trimEnd('*').lowercase(Locale.ROOT)
             if (pat.length >= 4 && patterns.size < 600) {
                 patterns.add(pat)
@@ -870,7 +854,7 @@ object AdBlockerEngine {
         // Cap custom rules pushed over JSON IPC so extension memory stays lean and responsive
         val customIter = custom.blockedDomains.iterator()
         var addedCustom = 0
-        while (customIter.hasNext() && addedCustom < 6000) {
+        while (customIter.hasNext() && addedCustom < 100_000) {
             blocked.add(customIter.next())
             addedCustom++
         }
@@ -927,11 +911,11 @@ object AdBlockerEngine {
                 )
             )
         }
-        selectors.addAll(custom.cssSelectors.take(100))
+        selectors.addAll(custom.cssSelectors)
 
         return ExtensionRuleSnapshot(
             blockedDomains = blocked.toList(),
-            allowedDomains = custom.allowedDomains.take(500),
+            allowedDomains = custom.allowedDomains.take(5000),
             urlPatterns = patterns,
             cssSelectors = selectors
         )

@@ -335,6 +335,7 @@ fun PhoneBrowserShell(
                             cursorBrush = SolidColor(chrome.accent),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                             keyboardActions = KeyboardActions(onGo = {
+                                // Baca teks SEBELUM clearFocus, karena kehilangan fokus me-reset kolom
                                 val typed = addressField.text
                                 focusManager.clearFocus()
                                 addressFocused = false

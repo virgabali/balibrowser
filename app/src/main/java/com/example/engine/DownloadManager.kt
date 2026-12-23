@@ -898,7 +898,7 @@ class MultiThreadDownloadManager(
                             )?.also { keyCache[keySpec.keyUrl] = it }
                             if (keyBytes != null && keyBytes.size == 16) {
                                 rawBytes = decryptAes128Segment(rawBytes, keyBytes, keySpec.ivHex, segMeta.mediaSequence)
-                            }
+                            } else return@async // tanpa kunci, jangan simpan data terenkripsi
                         }
                         segFile.writeBytes(rawBytes)
                         totalBytesDownloaded.addAndGet(rawBytes.size.toLong())
@@ -909,6 +909,9 @@ class MultiThreadDownloadManager(
                 }
             }.awaitAll()
         }
+        // Jangan gabungkan video yang bolong; "lanjutkan" hanya mengunduh yang kurang
+        val got = outDir.listFiles()?.count { it.name.startsWith("seg_") && it.length() > 0L } ?: 0
+        if (!paused.get() && got < items.size) throw java.io.IOException("${items.size - got} segmen gagal diunduh")
     }
 
     private fun decryptAes128Segment(
@@ -1127,6 +1130,9 @@ class MultiThreadDownloadManager(
                 }
             }.awaitAll()
         }
+        // Jangan gabungkan video yang bolong; "lanjutkan" hanya mengunduh yang kurang
+        val got = outDir.listFiles()?.count { it.name.startsWith("seg_") && it.length() > 0L } ?: 0
+        if (!paused.get() && got < urls.size) throw java.io.IOException("${urls.size - got} segmen gagal diunduh")
     }
 
     private suspend fun downloadBytesWithRetry(
