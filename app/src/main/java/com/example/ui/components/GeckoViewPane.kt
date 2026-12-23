@@ -186,6 +186,7 @@ fun GeckoViewPane(
     DisposableEffect(session) {
         if (!session.isOpen) {
             session.open(runtime)
+            if (tab.url.startsWith("http")) session.loadUri(tab.url)
         }
         val initialHost = AdBlockerEngine.extractHost(tab.url)
         val initialDesktop = tab.isDesktopMode || SiteEnhancerEngine.isYouTubeMusicHost(initialHost)
@@ -253,6 +254,7 @@ fun GeckoViewPane(
                 if (!url.isNullOrBlank()) {
                     tracker.pageUrl = url
                     tracker.pageHost = AdBlockerEngine.extractHost(url)
+                    com.example.engine.GeckoEngineManager.onNavigated?.invoke(tab.id, url)
                     syncNav()
                 }
             }
@@ -548,6 +550,27 @@ fun GeckoViewPane(
     var leftSwipeAccum by remember { mutableFloatStateOf(0f) }
     var rightSwipeAccum by remember { mutableFloatStateOf(0f) }
 
+    // Pasang ulang permukaan gambar saat kembali ke aplikasi
+    var geckoView by remember { mutableStateOf<GeckoView?>(null) }
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, session) {
+        var stopped = false
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) stopped = true
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && stopped) {
+                stopped = false
+                if (!session.isOpen) {
+                    onSessionCrashed(tab.id)
+                } else {
+                    geckoView?.let { it.releaseSession(); it.setSession(session) }
+                    session.setActive(true)
+                }
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         key(tab.id, session) {
             AndroidView(
@@ -560,6 +583,7 @@ fun GeckoViewPane(
                         )
                         coverUntilFirstPaint(0)
                         setSession(session)
+                        geckoView = this
                         onEnsureInitialLoad(tab.id, tab.url)
                     }
                 },

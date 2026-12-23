@@ -118,6 +118,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private var adFlushJob: Job? = null
     private var lastPopupUrl: String = ""
     private var lastHistory = ""
+    private var grabberPage = ""
     private var lastPopupTimeMs: Long = 0L
 
     val geckoRuntime: GeckoRuntime by lazy {
@@ -136,6 +137,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         GeckoEngineManager.onScanDone = { count ->
             notify(if (count > 0) "$count media ditemukan!" else "Pemindaian selesai (${_grabbedMedia.value.size} media)")
         }
+        GeckoEngineManager.onNavigated = { tabId, url ->
+            val page = url.substringBefore('#')
+            if (tabId == _activeTabId.value && url.startsWith("http") && page != grabberPage) {
+                grabberPage = page
+                clearGrabbedMedia()
+            }
+        }
         GeckoEngineManager.onReaderExtracted = { article ->
             if (article == null) {
                 notify("Teks artikel tidak ditemukan di halaman ini.")
@@ -151,7 +159,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun getOrCreateSession(tab: BrowserTab): GeckoSession {
         geckoSessions[tab.id]?.let { existing ->
-            if (!existing.isOpen) existing.open(geckoRuntime)
+            if (!existing.isOpen) {
+                // Proses halaman dimatikan sistem: buka lagi DAN muat ulang isinya
+                existing.open(geckoRuntime)
+                if (tab.url.startsWith("http")) existing.loadUri(tab.url)
+            }
             return existing
         }
         val host = AdBlockerEngine.extractHost(tab.url)

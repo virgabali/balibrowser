@@ -94,6 +94,8 @@ object GeckoEngineManager {
         }
     }
 
+    var onNavigated: ((String, String) -> Unit)? = null
+
     fun webExecutor(): org.mozilla.geckoview.GeckoWebExecutor? =
         runtime?.let { org.mozilla.geckoview.GeckoWebExecutor(it) }
 

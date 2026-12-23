@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestFirstRunPermissions()
         enableEdgeToEdge()
         val initialUrl = intent?.takeIf { savedInstanceState == null && it.action == Intent.ACTION_VIEW }?.dataString
 
@@ -49,6 +50,32 @@ class MainActivity : ComponentActivity() {
             }
             BaliBrowserApp(browserViewModel)
         }
+    }
+
+    private fun requestFirstRunPermissions() {
+        val prefs = getSharedPreferences("first_run", MODE_PRIVATE)
+        if (prefs.getBoolean("asked", false)) return
+        prefs.edit().putBoolean("asked", true).apply()
+        val sdk = android.os.Build.VERSION.SDK_INT
+        if (sdk < 30) {
+            requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
+            return
+        }
+        if (sdk >= 33) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2)
+        if (android.os.Environment.isExternalStorageManager()) return
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Izin penyimpanan")
+            .setMessage("Aktifkan akses file agar hasil unduhan bisa disimpan.")
+            .setPositiveButton("Buka pengaturan") { _, _ ->
+                runCatching {
+                    startActivity(Intent(
+                        android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        android.net.Uri.parse("package:$packageName")
+                    ))
+                }
+            }
+            .setNegativeButton("Nanti", null)
+            .show()
     }
 
     override fun onNewIntent(intent: Intent) {
