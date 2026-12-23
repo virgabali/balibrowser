@@ -1,11 +1,9 @@
 package com.example.ui.screens
 
-import android.media.MediaPlayer
-import android.media.PlaybackParams
+import com.example.ui.components.ExoVideoView
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
-import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -109,15 +107,10 @@ fun MediaPlayerScreen(
     val chrome = LocalBrowserChrome.current
 
     var showUrlDialog by remember { mutableStateOf(false) }
-    var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
-    var mediaPlayerRef by remember { mutableStateOf<MediaPlayer?>(null) }
+    var videoViewRef by remember { mutableStateOf<ExoVideoView?>(null) }
     var scrubMs by remember { mutableStateOf<Long?>(null) }
     fun seek(ms: Long) {
-        val mp = mediaPlayerRef
-        // SEEK_CLOSEST: tidak melompat ke keyframe sebelumnya (bisa jadi awal video)
-        val done = Build.VERSION.SDK_INT >= 26 && mp != null &&
-            runCatching { mp.seekTo(ms, MediaPlayer.SEEK_CLOSEST) }.isSuccess
-        if (!done) videoViewRef?.seekTo(ms.toInt())
+        videoViewRef?.seekTo(ms.toInt())
     }
     var isPlaying by remember { mutableStateOf(false) }
     var isPreparing by remember(selectedMedia) { mutableStateOf(selectedMedia != null) }
@@ -133,7 +126,6 @@ fun MediaPlayerScreen(
     // Ensure hardware/gesture Back cleanly stops media and returns to previous browser screen
     BackHandler {
         runCatching { videoViewRef?.stopPlayback() }
-        mediaPlayerRef = null
         isPlaying = false
         onNavigateBack()
     }
@@ -175,30 +167,17 @@ fun MediaPlayerScreen(
     // Apply live playback speed without resetting/reloading video
     val applySpeed: (Float) -> Unit = { speed ->
         playbackSpeed = speed
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            mediaPlayerRef?.let { mp ->
-                runCatching {
-                    val wasPlaying = mp.isPlaying
-                    mp.playbackParams = PlaybackParams().setSpeed(speed)
-                    if (!wasPlaying) mp.pause()
-                }
-            }
-        }
+        videoViewRef?.setSpeed(speed)
     }
 
     val applyMute: (Boolean) -> Unit = { mute ->
         isMuted = mute
-        mediaPlayerRef?.let { mp ->
-            runCatching {
-                val vol = if (mute) 0f else 1f
-                mp.setVolume(vol, vol)
-            }
-        }
+        videoViewRef?.setVolume(if (mute) 0f else 1f)
     }
 
     val applyLoop: (Boolean) -> Unit = { loop ->
         isLooping = loop
-        mediaPlayerRef?.let { mp -> runCatching { mp.isLooping = loop } }
+        videoViewRef?.isLooping = loop
     }
 
     LaunchedEffect(isPlaying, videoViewRef) {
@@ -218,7 +197,6 @@ fun MediaPlayerScreen(
     DisposableEffect(Unit) {
         onDispose {
             runCatching { videoViewRef?.stopPlayback() }
-            mediaPlayerRef = null
         }
     }
 
@@ -421,50 +399,35 @@ fun MediaPlayerScreen(
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(18.dp)),
                             factory = { ctx ->
-                                VideoView(ctx).apply {
+                                ExoVideoView(ctx).apply {
                                     // Prevent native SurfaceView from swallowing hardware Back key events
                                     isFocusable = false
                                     isFocusableInTouchMode = false
                                     videoViewRef = this
                                     tag = mediaKey
-                                    setOnPreparedListener { mp ->
-                                        mediaPlayerRef = mp
-                                        durationMs = mp.duration.toLong().coerceAtLeast(0L)
+                                    onReady = {
+                                        durationMs = duration.toLong()
                                         playerError = null
                                         isPreparing = false
-                                        val vol = if (isMuted) 0f else 1f
-                                        runCatching { mp.setVolume(vol, vol) }
-                                        runCatching { mp.isLooping = isLooping }
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && playbackSpeed != 1.0f) {
-                                            runCatching {
-                                                mp.playbackParams = PlaybackParams().setSpeed(playbackSpeed)
-                                            }
-                                        }
-                                        start()
-                                        isPlaying = true
                                     }
-                                    setOnInfoListener { _, what, _ ->
-                                        when (what) {
-                                            MediaPlayer.MEDIA_INFO_BUFFERING_START -> isPreparing = true
-                                            MediaPlayer.MEDIA_INFO_BUFFERING_END -> isPreparing = false
-                                        }
-                                        false
-                                    }
-                                    setOnCompletionListener {
-                                        if (!isLooping) {
-                                            isPlaying = false
-                                            positionMs = durationMs
-                                        }
-                                    }
-                                    setOnErrorListener { _, what, extra ->
-                                        isPreparing = false
-                                        playerError = "Format atau stream tidak didukung (err $what/$extra)"
+                                    onBuffering = { isPreparing = it }
+                                    onEnd = {
                                         isPlaying = false
-                                        true
+                                        positionMs = durationMs
                                     }
+                                    onError = {
+                                        isPreparing = false
+                                        playerError = "Video tidak dapat diputar ($it)"
+                                        isPlaying = false
+                                    }
+                                    setVolume(if (isMuted) 0f else 1f)
+                                    this.isLooping = isLooping
+                                    setSpeed(playbackSpeed)
+                                    isPlaying = true
                                     setVideoURI(uri)
                                 }
                             },
+                            onRelease = { it.release() },
                             update = { vv ->
                                 if (vv.tag != mediaKey) {
                                     vv.tag = mediaKey
@@ -596,167 +559,21 @@ fun MediaPlayerScreen(
                     }
                 }
 
-                // Modern Player Control Deck Card
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(chrome.borderWidth, chrome.borderColor),
-                    tonalElevation = 1.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 880.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        // Title + Source Tag
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                if (isAudioOnly) Icons.Outlined.GraphicEq else Icons.Outlined.PlayCircle,
-                                contentDescription = null,
-                                tint = chrome.accent,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
+                com.example.ui.components.PlayerDeck(
+                    title = title, positionMs = positionMs, durationMs = durationMs,
+                    isPlaying = isPlaying, isMuted = isMuted, isLooping = isLooping,
+                    speed = playbackSpeed, accent = chrome.accent,
+                    onSeek = { positionMs = it; seek(it) },
+                    onToggle = {
+                        videoViewRef?.let { vv ->
+                            if (vv.isPlaying) vv.pause() else vv.start()
+                            isPlaying = vv.isPlaying
                         }
-
-                        // Scrub Slider + Time Labels
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Slider(
-                                value = if (durationMs > 0L) ((scrubMs ?: positionMs).toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
-                                onValueChange = { frac -> scrubMs = (frac * durationMs).toLong() },
-                                onValueChangeFinished = {
-                                    scrubMs?.let { positionMs = it; seek(it) }
-                                    scrubMs = null
-                                },
-                                colors = SliderDefaults.colors(
-                                    thumbColor = chrome.accent,
-                                    activeTrackColor = chrome.accent
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    formatDurationSeconds((scrubMs ?: positionMs) / 1000L),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = chrome.accent,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    formatDurationSeconds(durationMs / 1000L),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        // Transport Buttons
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            IconButton(onClick = { applyMute(!isMuted) }) {
-                                Icon(
-                                    if (isMuted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp,
-                                    contentDescription = if (isMuted) "Aktifkan suara" else "Bisukan",
-                                    tint = if (isMuted) chrome.danger else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            IconButton(onClick = {
-                                val target = (positionMs - 10_000L).coerceAtLeast(0L)
-                                positionMs = target
-                                seek(target)
-                            }) {
-                                Icon(Icons.Outlined.Replay10, "Mundur 10 detik", modifier = Modifier.size(30.dp))
-                            }
-                            Surface(
-                                shape = CircleShape,
-                                color = chrome.accent,
-                                shadowElevation = 6.dp,
-                                modifier = Modifier.size(62.dp)
-                            ) {
-                                IconButton(
-                                    onClick = {
-                                        val vv = videoViewRef ?: return@IconButton
-                                        if (vv.isPlaying) {
-                                            vv.pause()
-                                            isPlaying = false
-                                        } else {
-                                            vv.start()
-                                            isPlaying = true
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    Icon(
-                                        if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                                        contentDescription = if (isPlaying) "Jeda" else "Putar",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(34.dp)
-                                    )
-                                }
-                            }
-                            IconButton(onClick = {
-                                val target = (positionMs + 10_000L).coerceAtMost(durationMs.coerceAtLeast(10_000L))
-                                positionMs = target
-                                seek(target)
-                            }) {
-                                Icon(Icons.Outlined.Forward10, "Maju 10 detik", modifier = Modifier.size(30.dp))
-                            }
-                            IconButton(onClick = { applyLoop(!isLooping) }) {
-                                Icon(
-                                    Icons.Outlined.Repeat,
-                                    contentDescription = if (isLooping) "Matikan ulangi" else "Ulangi otomatis",
-                                    tint = if (isLooping) chrome.accent else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        HorizontalDivider(color = chrome.borderColor.copy(alpha = 0.7f))
-
-                        // Live Playback Speed Pills (FlowRow avoids overflow on narrow phones)
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                "Kecepatan Putar (${playbackSpeed}x)",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
-                                    FilterChip(
-                                        selected = playbackSpeed == speed,
-                                        onClick = { applySpeed(speed) },
-                                        label = { Text("${speed}x") },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = chrome.accentSoft,
-                                            selectedLabelColor = chrome.accent
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                    },
+                    onMute = { applyMute(!isMuted) },
+                    onLoop = { applyLoop(!isLooping) },
+                    onSpeed = applySpeed
+                )
             }
         }
     }

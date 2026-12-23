@@ -320,6 +320,8 @@ fun DocumentViewerScreen(
             val (uri, name) = selectedDoc
             if (name.endsWith(".pdf", ignoreCase = true)) {
                 PdfRendererView(uri = uri, nightInvert = invertPdfNight)
+            } else if (name.substringAfterLast('.').lowercase() in listOf("doc", "docx", "xls", "xlsx", "pptx")) {
+                com.example.ui.components.WebDocViewer(uri, name.substringAfterLast('.').lowercase())
             } else {
                 OfficeDocumentView(uri = uri, fileName = name)
             }

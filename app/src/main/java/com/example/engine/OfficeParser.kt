@@ -154,6 +154,11 @@ object OfficeParser {
                     "row" -> currentRow = mutableListOf()
                     "c" -> {
                         cellType = parser.getAttributeValue(null, "t")
+                        // Isi sel kosong yang dilewati file agar kolom tidak bergeser
+                        val col = parser.getAttributeValue(null, "r").orEmpty()
+                            .takeWhile { it.isLetter() }
+                            .fold(0) { n, ch -> n * 26 + (ch.uppercaseChar() - 'A' + 1) }
+                        while (currentRow.size < minOf(col - 1, 200)) currentRow.add("")
                         valueBuilder.clear()
                     }
                     "v", "t" -> inValue = true
